@@ -154,7 +154,7 @@ class StreamConfig:
 class GpioConfig:
     enabled: bool = False
     ssd_led_pin: int = 16
-    button_led_pin: int = 17
+    button_led_pin: int = 27  # not 17: the Witty Pi 4 uses GPIO17
     camera_led_pin: int = 18
     latch_button_pin: int = 19
     latch_pull_up: bool = False  # False: button pulls the pin high when latched

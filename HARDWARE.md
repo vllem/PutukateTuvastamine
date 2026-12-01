@@ -1,6 +1,6 @@
 # Riistvara (välitöö karp)
 
-Kõik, mida on vaja ühe välitöö karbi kokkupanekuks: komponendid, ühendused, toide, andmemaht, korpus ja kontrollnimekiri. Tarkvara paigaldus on failis [README.md](README.md).
+Kõik, mida on vaja ühe välitöö karbi kokkupanekuks: komponendid, ühendused, toide, andmemaht ja kontrollnimekiri. Tarkvara paigaldus on failis [README.md](README.md).
 
 > **Märge:** ⚠️-ga märgitud arvud ja väited on hinnangud või kontrollimata, mitte mõõdetud. Kontrolli need tootja dokumentatsioonist või mõõda (vt [Toite mõõtmine](#toite-mõõtmine)). Hilisem testikomplekt (benchmark) mõõdab jõudluse ja andmemahu eri kaameraseadetega.
 
@@ -15,8 +15,8 @@ Kõik, mida on vaja ühe välitöö karbi kokkupanekuks: komponendid, ühendused
 | Aku | 3,7 V Li-ion element | toide väljas | Mahtuvus vastavalt [toiteeelarvele](#toiteeelarve). ⚠️ Pistik ja laadimine: vaata Witty Pi 4 L3V7 juhendit. |
 | GPS | GPS HAT/moodul jadapordil (NMEA, 9600 baudi) | asukoht | nt NEO-6M/M8N, L76X, MTK. Valikuline (`gps.enabled`). |
 | Lüliti | lukustuv (latching) nupp, soovitatavalt sisseehitatud LED-iga | salvestamise sisse/välja | GPIO19. Nupu LED võib olla `BUTTON_LED`. |
-| LED-id | 3 tk (SSD, nupp, kaamera) + 3 takistit 220–330 Ω | olekunäit | GPIO16/17/18. |
-| Korpus | ilmastikukindel karp (IP65 või parem) kaameraaknaga | kaitse | Vt [Korpus](#korpus). |
+| LED-id | 3 tk (SSD, nupp, kaamera) + 3 takistit 220–330 Ω | olekunäit | GPIO16/27/18. |
+| Korpus | ilmastikukindel karp (IP65 või parem) kaameraaknaga | kaitse | |
 | Muu | GPIO virnastuspistik (stacking header), juhtmed, kinnitused, silikageel | | |
 
 ## Viikude jaotus (BCM / füüsiline viik)
@@ -26,18 +26,19 @@ Kõik, mida on vaja ühe välitöö karbi kokkupanekuks: komponendid, ühendused
 | GPIO2 (SDA) | 3 | Witty Pi I2C | – | `power.i2c_bus: 1` |
 | GPIO3 (SCL) | 5 | Witty Pi I2C | – | |
 | GPIO4 | 7 | ⚠️ Witty Pi (väljalülitussignaal) | – | ära kasuta |
+| GPIO17 | 11 | ⚠️ Witty Pi („system up“ signaal) | – | ära kasuta |
 | GPIO14 (TXD) | 8 | GPS (Pi TX → GPS RX) | välja | `gps.port: /dev/serial0` |
 | GPIO15 (RXD) | 10 | GPS (GPS TX → Pi RX) | sisse | |
 | GPIO16 | 36 | `SSD_LED` | välja | `gpio.ssd_led_pin` |
-| GPIO17 | 11 | `BUTTON_LED` ⚠️ vt allpool | välja | `gpio.button_led_pin` |
 | GPIO18 | 12 | `CAMERA_LED` | välja | `gpio.camera_led_pin` |
 | GPIO19 | 35 | `LATCH_BUTTON` | sisse | `gpio.latch_button_pin` |
+| GPIO27 | 13 | `BUTTON_LED` | välja | `gpio.button_led_pin` |
 | 3,3 V | 1, 17 | lüliti toide | | |
 | GND | 6, 9, 14, 20, 25, 30, 34, 39 | LED-ide ja moodulite maa | | |
 
 ### Võimalikud konfliktid
 
-- ⚠️ **GPIO17:** Witty Pi 4 kasutab tõenäoliselt vaikimisi GPIO17 („system up“ signaal). See on sama viik mis `BUTTON_LED`. Kontrolli Witty Pi 4 L3V7 juhendist. Kui see nii on, vali nupu LED-ile teine vaba viik (nt GPIO27, füüsiline viik 13) ja muuda `gpio.button_led_pin`.
+- **GPIO17:** Witty Pi 4 kasutab tõenäoliselt GPIO17 („system up“ signaal; ⚠️ kontrolli Witty Pi 4 L3V7 juhendist). Seepärast on `BUTTON_LED` algse GPIO17 asemel GPIO27-l (füüsiline viik 13, kohe GPIO17 kõrval). Ära ühenda GPIO17-le midagi muud.
 - ⚠️ **GPIO4:** Witty Pi kasutab seda väljalülitamiseks. Paljude GPS HAT-ide PPS-väljund (täpse aja impulss) on samuti GPIO4-l. Programm PPS-i ei vaja, nii et jäta see ühendamata.
 - **GPIO18:** mõnel GPS HAT-il on PPS GPIO18-l, mis on `CAMERA_LED`. Ka siis jäta PPS ühendamata.
 - **Virnastamine:** Witty Pi ja GPS HAT kasutavad mõlemad 40-viigulist pistikut. Kasuta virnastuspistikut ja kontrolli, et ükski HAT ei kasutaks samu viike, mida tabelis pole.
@@ -50,7 +51,7 @@ Iga LED: GPIO-viik → takisti 220–330 Ω → LED-i anood (pikem jalg), katood
 
 ```
 GPIO16 ──[ 330 Ω ]──►|── GND    SSD_LED
-GPIO17 ──[ 330 Ω ]──►|── GND    BUTTON_LED
+GPIO27 ──[ 330 Ω ]──►|── GND    BUTTON_LED
 GPIO18 ──[ 330 Ω ]──►|── GND    CAMERA_LED
 ```
 
@@ -99,7 +100,7 @@ Lülita sisse `metrics.enabled: true` ja `power.enabled: true`. Tabel `metrics` 
 
 ```bash
 sqlite3 /media/ssd/insect-data/detections.db \
-  "SELECT timestamp, charge, round(voltage_out * current_out, 2) AS watts FROM metrics ORDER BY id DESC LIMIT 20"
+  "SELECT timestamp, charge, round(voltage_out * current_out, 2) AS watts FROM metrics ORDER BY id DESC LIMIT 20"s
 ```
 
 ### USB toide
@@ -126,16 +127,6 @@ Halvim juhtum: putukas on pidevalt pildis ja `detection_interval: 1.0` ning 4K k
 
 Programm peatab salvestamise, kui vaba ruumi on alla `storage.disk_min_mb` (1000 MB).
 
-## Korpus
-
-- **Ilmastikukindlus:** IP65 või parem. Kaabliläbiviigud tihenditega.
-- **Kaameraaken:** tasane klaas või akrüül otse objektiivi ees, et pilt ei moonduks. Puhasta enne paigaldust; tolm ja vihmapiisad aknal vähendavad tuvastust.
-- **Kondensaat:** silikageeli kotike karpi ja/või õhutusmembraan (vent). Udune aken rikub pildi.
-- **Temperatuur:** päikese käes kuumeneb karp kiiresti. Kasuta heledat korpust või varju. Pi aeglustub umbes 80–85 °C juures, OAK peatab salvestuse `oak.temp_max` (100 °C) juures. Jälgi temperatuure tabelist `metrics` (`rpi_cpu_temp`, `oak_chip_temp`).
-- **Fookus ja kaugus:** vaikimisi mudel (`platform_insect-detect-tiled`) on treenitud putukatele platvormil, mida kaamera vaatab ülevalt. Platvormi kujunduse ja kauguse kohta vaata insect-detect'i dokumentatsiooni. Fikseeritud kaugusega karbis sobib `focus.mode: manual` (vaikimisi `lens_position: 156`) või `range`.
-- **GPS-antenn:** vajab vaba vaadet taevasse. Plastkarp sobib, metall blokeerib. Vajadusel väline aktiivantenn (u.FL), kui moodul seda toetab.
-- **Ligipääs:** lüliti ja LED-id peavad olema väljast nähtavad ja kasutatavad. SSD peab olema eemaldatav.
-
 ## Kontrollnimekiri enne välja viimist
 
 **Seaded (`configs/config.yaml`)**
@@ -148,7 +139,7 @@ Programm peatab salvestamise, kui vaba ruumi on alla `storage.disk_min_mb` (1000
 
 **Riistvara**
 
-- [ ] Witty Pi ja `BUTTON_LED` viigud ei kattu (GPIO17), PPS ühendamata
+- [ ] `BUTTON_LED` on GPIO27-l (mitte GPIO17, mida kasutab Witty Pi), PPS ühendamata
 - [ ] aku täis laetud
 - [ ] SSD vormindatud ja haagitud (mount) samasse kohta igal käivitusel (`/etc/fstab`, `nofail`)
 - [ ] karbis silikageel, aken puhas, tihendid paigas

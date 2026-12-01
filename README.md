@@ -8,7 +8,7 @@ Luxonis OAK-1 kaamerale, koos Witty Pi 4 L3V7 akuhaldusega. Käsud:
 - **`insect-supervisor`**: välitöö seadme põhitsükkel. Ootab, kuni SSD, lukustuv lüliti (latch), kaamera ja piisav akulaeng on olemas, juhib LED-e ja käitab tuvastust seni, kuni lüliti on sees.
 - **`insect-postprocess`**: joonistab salvestatud kaadritele tuvastuskastid (overlay) ja võib pärast täiskaadrid kustutada. Käivitub iga sessiooni lõpus automaatselt, kui `processing.enabled` on `true`.
 
-Riistvara (komponendid, viikude jaotus, toide, korpus, kontrollnimekiri): [HARDWARE.md](HARDWARE.md).
+Riistvara (komponendid, viikude jaotus, toide, andmemaht, kontrollnimekiri): [HARDWARE.md](HARDWARE.md).
 
 ## Paigaldus (Raspberry Pi OS, töötab ka Linuxiga arvutis)
 
@@ -123,7 +123,7 @@ Väljumiskoodid (`Restart=on-failure` jaoks):
 tsükkel:
     kuni pole (SSD ühendatud ja LATCH_BUTTON sees ja OAK-1 ühendatud):
         SSD_LED    (GPIO16) = SSD ühendatud
-        BUTTON_LED (GPIO17) = LATCH_BUTTON sees
+        BUTTON_LED (GPIO27) = LATCH_BUTTON sees
         CAMERA_LED (GPIO18) = OAK-1 ühendatud
     käivita tuvastus       # sama mis insect-capture, eraldi lõimes (thread)
 ```
@@ -180,7 +180,7 @@ sqlite3 /media/ssd/insect-data/detections.db \
 
 ## GPIO
 
-`insect_detect/gpio.py` pakub klassi `Board`, kus on `ssd_led` (16), `button_led` (17), `camera_led` (18) ja `latch` (19), BCM-numeratsioonis. Lülitit loetakse 50 ms debounce'iga. Vaikimisi loetakse lüliti sees olevaks, kui viik on tõmmatud kõrgeks (high); kui lüliti ühendab viigu maaga, sea `latch_pull_up: true`. Kui `gpio.enabled: false` või viikude tagaprogrammi (pin backend) pole, kasutatakse asendajat (mock).
+`insect_detect/gpio.py` pakub klassi `Board`, kus on `ssd_led` (16), `button_led` (27), `camera_led` (18) ja `latch` (19), BCM-numeratsioonis. Lülitit loetakse 50 ms debounce'iga. Vaikimisi loetakse lüliti sees olevaks, kui viik on tõmmatud kõrgeks (high); kui lüliti ühendab viigu maaga, sea `latch_pull_up: true`. Kui `gpio.enabled: false` või viikude tagaprogrammi (pin backend) pole, kasutatakse asendajat (mock).
 
 ## Testid
 

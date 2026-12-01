@@ -58,7 +58,7 @@ stream:
 gpio:                      # BCM pin numbers
   enabled: false
   ssd_led_pin: 16
-  button_led_pin: 17
+  button_led_pin: 27       # not 17: the Witty Pi 4 uses GPIO17
   camera_led_pin: 18
   latch_button_pin: 19
   latch_pull_up: false
