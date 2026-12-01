@@ -31,6 +31,26 @@ AE_UPDATE_S = 1.0  # max rate of auto-exposure region updates
 SYNC_TOLERANCE_S = 0.15  # max time between a frame and the tracker result paired with it
 TRACK_WAIT_S = 0.5       # how long to wait for tracker results to catch up with a frame
 
+# Device-side script: forward every EVERY-th HQ frame to the encoder.
+# (node.inputs/outputs is the DepthAI v3 API, node.io the v2 one.)
+THIN_SCRIPT = """
+try:
+    src, dst = node.inputs['in'], node.outputs['out']
+except Exception:
+    src, dst = node.io['in'], node.io['out']
+n = 0
+while True:
+    frame = src.get()
+    if n % EVERY == 0:
+        dst.send(frame)
+    n += 1
+"""
+
+
+def hq_every(fps: int, hq_fps: int) -> int:
+    """Keep every n-th camera frame for the HQ (saved) stream."""
+    return max(1, round(fps / max(1, hq_fps)))
+
 
 def oak_connected() -> bool:
     """True if an OAK device is plugged in and not used by another process."""
@@ -121,8 +141,19 @@ class OakPipeline:
             ctrl.setAutoExposureRegion(*self.sensor_roi)  # expose for what is actually saved
 
         # HQ branch -> [zoom crop] -> MJPEG on the device (no re-encoding on the Pi).
+        # All camera outputs run at the full camera FPS: asking for outputs at
+        # different rates froze the whole camera after one frame. The HQ stream is
+        # thinned on the device instead (Script node), before the JPEG encoder.
         hq = cam.requestOutput(self.base_size, type=dai.ImgFrame.Type.NV12,
-                               resizeMode=dai.ImgResizeMode.CROP, fps=self.hq_fps)
+                               resizeMode=dai.ImgResizeMode.CROP, fps=cfg.camera.fps)
+        every = hq_every(cfg.camera.fps, self.hq_fps)
+        if every > 1:
+            thin = p.create(dai.node.Script)
+            thin.setScript(THIN_SCRIPT.replace("EVERY", str(every)), "thin_hq")
+            thin.inputs["in"].setBlocking(False)
+            thin.inputs["in"].setMaxSize(1)
+            hq.link(thin.inputs["in"])
+            hq = thin.outputs["out"]
         if zoomed:
             zw, zh = self.frame_size
             hq_manip = p.create(dai.node.ImageManip)

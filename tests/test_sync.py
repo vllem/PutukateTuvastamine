@@ -131,3 +131,12 @@ def test_diagnostics_report_tracker_side():
     text = o.diagnostics(1.0)
     assert "2 results" in text and "TRACKED 2" in text and "median 400 ms" in text
     assert "2 results" not in o.diagnostics(1.0)  # counters reset
+
+
+def test_hq_every():
+    from insect_detect.oak import THIN_SCRIPT, hq_every
+    assert hq_every(15, 2) == 8      # ~1.9 frames/s kept
+    assert hq_every(30, 2) == 15
+    assert hq_every(15, 15) == 1     # stream / hq_fps = fps: no thinning
+    assert hq_every(15, 0) == 15
+    compile(THIN_SCRIPT.replace("EVERY", "8"), "thin_hq", "exec")  # valid Python
