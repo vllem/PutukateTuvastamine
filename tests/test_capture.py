@@ -110,4 +110,4 @@ def test_stats_show_where_frames_go(tmp_path):
         rec.handle(FakeFrame(T0 + timedelta(seconds=3), still, jpeg))      # unchanged box: stale
     st = rec.stats
     assert (st.frames, st.with_insects, st.saved, st.skipped_interval, st.skipped_stale) == (4, 3, 1, 1, 1)
-    assert "4 synced frames" in st.summary(30)
+    assert "4 frames" in st.summary(30)

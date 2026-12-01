@@ -1,8 +1,8 @@
 """OAK-1 pipeline (DepthAI v3), shared by the stream and capture scripts.
 
-Camera ──HQ NV12──► [ImageManip zoom crop] ► VideoEncoder (MJPEG) ──────────► Sync["frames"]
-   └────NN BGR────► ImageManip ([zoom crop] + letterbox) ► DetectionNetwork ► ObjectTracker ► Sync["tracks"]
-Sync ► host queue  (each message: one JPEG frame + the tracklets that belong to it)
+Camera ──HQ NV12──► [ImageManip zoom crop] ► VideoEncoder (MJPEG) ────────────► host queue "frames"
+   └────NN BGR────► ImageManip ([zoom crop] + letterbox) ► DetectionNetwork ► ObjectTracker ► host queue "tracks"
+Host: each frame is paired with the tracker result closest in time (sync.TrackMatcher)
 Host ► Camera.inputControl  (autofocus mode, focus correction, auto-exposure region)
 """
 
@@ -22,11 +22,14 @@ from insect_detect.db import FrameMeta
 from insect_detect.detections import (Detection, ae_region, centre_crop, deletterbox,
                                       frame_sensor_roi, nn_fit_size, zoom_size)
 from insect_detect.focus import FocusCompensator
+from insect_detect.sync import TrackMatcher
 
 log = logging.getLogger(__name__)
 
 ACTIVE_STATUSES = (dai.Tracklet.TrackingStatus.NEW, dai.Tracklet.TrackingStatus.TRACKED)
 AE_UPDATE_S = 1.0  # max rate of auto-exposure region updates
+SYNC_TOLERANCE_S = 0.15  # max time between a frame and the tracker result paired with it
+TRACK_WAIT_S = 0.5       # how long to wait for tracker results to catch up with a frame
 
 
 def oak_connected() -> bool:
@@ -44,6 +47,7 @@ class SyncedFrame:
     detections: list[Detection]  # active tracklets, boxes normalized to the full frame
     meta: FrameMeta              # lens position, ISO, exposure of this frame
     track_states: dict[str, int] = field(default_factory=dict)  # all tracklets by status
+    paired: bool = True          # False: no tracker result close enough in time (no detections)
 
 
 class OakPipeline:
@@ -166,17 +170,13 @@ class OakPipeline:
         nn.passthrough.link(tracker.inputDetectionFrame)
         nn.out.link(tracker.inputDetections)
 
-        sync = p.create(dai.node.Sync)
-        sync.setSyncThreshold(timedelta(milliseconds=50))
-        sync.setSyncAttempts(20)
-        encoder.bitstream.link(sync.inputs["frames"])
-        tracker.out.link(sync.inputs["tracks"])
-        sync.inputs["tracks"].setMaxSize(40)
-
         syslog = p.create(dai.node.SystemLogger)
         syslog.setRate(1)
 
-        self.q_sync = sync.out.createOutputQueue(maxSize=4, blocking=False)
+        # Frames and tracker results are paired on the host (see sync.py).
+        self.q_frames = encoder.bitstream.createOutputQueue(maxSize=4, blocking=False)
+        self.q_tracks = tracker.out.createOutputQueue(maxSize=64, blocking=False)
+        self.matcher: TrackMatcher[Any] = TrackMatcher(SYNC_TOLERANCE_S)
         self.q_syslog = syslog.out.createOutputQueue(maxSize=2, blocking=False)
         self.q_ctrl = cam.inputControl.createInputQueue(maxSize=1, blocking=False)
 
@@ -197,27 +197,41 @@ class OakPipeline:
         return self.pipeline.isRunning() and not self.device.isClosed()
 
     def get(self, timeout: float = 1.0) -> SyncedFrame | None:
-        """Next synced frame, or None if nothing arrived within ``timeout`` seconds."""
-        msg = self.q_sync.get(timedelta(seconds=timeout))
+        """Next frame paired with its tracker result, or None if no frame arrived in ``timeout`` s.
+
+        A frame without a tracker result close enough in time is still returned
+        (``paired=False``, no detections), so timelapse frames keep working.
+        """
+        msg = self.q_frames.get(timedelta(seconds=timeout))
         if isinstance(msg, tuple):  # some depthai builds return (msg, timed_out)
             msg = msg[0]
         if msg is None:
+            self._drain_tracks()
             return None
-        frame = self._parse(msg)
+        frame_ts = msg.getTimestamp().total_seconds()
+        # The NN branch usually lags the encoder: wait until tracker results reach this frame.
+        deadline = time.monotonic() + TRACK_WAIT_S
+        self._drain_tracks()
+        while not self.matcher.settled(frame_ts) and time.monotonic() < deadline:
+            time.sleep(0.005)
+            self._drain_tracks()
+        frame = self._parse(msg, self.matcher.match(frame_ts))
         if self.cfg.camera.ae_region:
             self._update_ae_region(frame.detections)
         return frame
 
-    def _parse(self, group: dai.MessageGroup) -> SyncedFrame:
-        frame = group["frames"]
-        tracks = group["tracks"]
+    def _drain_tracks(self) -> None:
+        while (tracks := self.q_tracks.tryGet()) is not None:
+            self.matcher.add(tracks.getTimestamp().total_seconds(), tracks)
+
+    def _parse(self, frame: Any, tracks: Any) -> SyncedFrame:
         # Device timestamps are on the host's monotonic clock (dai.Clock); convert to wall time.
         age = dai.Clock.now() - frame.getTimestamp()
         timestamp = datetime.now().astimezone() - age
 
         detections = []
         states: dict[str, int] = {}
-        for t in tracks.tracklets:
+        for t in (tracks.tracklets if tracks is not None else []):
             states[t.status.name] = states.get(t.status.name, 0) + 1
             if t.status not in ACTIVE_STATUSES:
                 continue
@@ -233,7 +247,8 @@ class OakPipeline:
                          iso=int(frame.getSensitivity()),
                          exposure_ms=round(frame.getExposureTime().total_seconds() * 1000, 3))
         return SyncedFrame(jpeg=bytes(frame.getData()), timestamp=timestamp,
-                           detections=detections, meta=meta, track_states=states)
+                           detections=detections, meta=meta, track_states=states,
+                           paired=tracks is not None)
 
     def _update_ae_region(self, detections: list[Detection]) -> None:
         """Expose for the newest tracked insect; back to the whole frame when none (max 1 Hz)."""

@@ -55,7 +55,8 @@ class RunResult:
 class RecorderStats:
     """Counters since the last status log: where synced frames go."""
 
-    frames: int = 0            # synced frames received from the camera
+    frames: int = 0            # frames received from the camera
+    unpaired: int = 0          # ... without a tracker result close in time (counted as no insects)
     with_insects: int = 0      # ... that had at least one NEW/TRACKED tracklet
     skipped_interval: int = 0  # ... dropped: within detection_interval of the last save
     skipped_stale: int = 0     # ... dropped: all boxes unchanged (filter_stale_tracklets)
@@ -64,8 +65,9 @@ class RecorderStats:
 
     def summary(self, seconds: float) -> str:
         states = ", ".join(f"{k} {v}" for k, v in sorted(self.track_states.items())) or "none"
-        return (f"last {seconds:.0f} s: {self.frames} synced frames "
-                f"({self.frames / seconds:.1f}/s), {self.with_insects} with insects, "
+        return (f"last {seconds:.0f} s: {self.frames} frames "
+                f"({self.frames / seconds:.1f}/s, {self.unpaired} without tracker result), "
+                f"{self.with_insects} with insects, "
                 f"{self.saved} saved, skipped {self.skipped_interval} by interval and "
                 f"{self.skipped_stale} as stale; tracklet states seen: {states}")
 
@@ -109,6 +111,8 @@ class Recorder:
     def _detection(self, frame) -> bool:
         st = self.stats
         st.frames += 1
+        if not getattr(frame, "paired", True):
+            st.unpaired += 1
         for state, n in getattr(frame, "track_states", {}).items():
             st.track_states[state] = st.track_states.get(state, 0) + n
         if not frame.detections:
@@ -244,8 +248,7 @@ def run(cfg: Config, stop: StopFlag, board: Board,
                         last_frame = time.monotonic()
                         warned_no_frames = False
                     elif not warned_no_frames and time.monotonic() - last_frame > NO_FRAMES_WARN_S:
-                        log.warning("No synced frames from the camera for %d s: the HQ frames "
-                                    "(%d fps) are not being paired with tracker output",
+                        log.warning("No frames from the camera for %d s (expected %d fps)",
                                     NO_FRAMES_WARN_S, oak.hq_fps)
                         warned_no_frames = True
 
