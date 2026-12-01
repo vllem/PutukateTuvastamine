@@ -37,7 +37,7 @@ class FakeCapture:
         self.result = None
         self.reasons = []
 
-    def __call__(self, cfg, stop, board, power):
+    def __call__(self, cfg, stop, board, power, gps):
         self.calls += 1
         self.started.set()
         if self.result is not None:
@@ -226,7 +226,7 @@ def test_run_stops_capture_on_signal(env):
 def test_crash_is_contained(env):
     sup, board, cap, hw = env
 
-    def boom(cfg, stop, board, power):
+    def boom(cfg, stop, board, power, gps):
         raise ValueError("bug")
 
     sup.capture_fn = boom

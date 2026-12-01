@@ -80,6 +80,8 @@ def test_migration_adds_columns(tmp_path):
     with DetectionDB(path) as db:
         cols = {r[1] for r in db.conn.execute("PRAGMA table_info(detections)")}
         assert {"lens_position", "iso", "exposure_ms", "processed", "frame_deleted"} <= cols
+        scols = {r[1] for r in db.conn.execute("PRAGMA table_info(sessions)")}
+        assert {"latitude", "longitude", "altitude_m", "gps_hdop", "gps_satellites", "gps_time"} <= scols
         assert db.unprocessed_frames() == ["f.jpg"]
 
 

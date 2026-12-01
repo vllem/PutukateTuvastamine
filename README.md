@@ -21,6 +21,12 @@ sudo udevadm control --reload-rules && sudo udevadm trigger
 
 # Ainult Witty Pi 4 L3V7 puhul: lülita I2C sisse (Interface Options -> I2C)
 sudo raspi-config
+
+# Ainult GPS HAT-i puhul: Interface Options -> Serial Port
+#   login shell üle jadapordi: No, jadapordi riistvara: Yes
+# Pi 3/4/Zero W: lisa /boot/firmware/config.txt faili rida dtoverlay=disable-bt
+# (Bluetooth välja, et GPIO14/15 saaksid täisväärtusliku UART-i), siis taaskäivita
+sudo usermod -aG dialout pi        # jadapordi lugemisõigus
 ```
 
 ## Kasutamine
@@ -44,6 +50,7 @@ Kõik seaded on failis `configs/config.yaml`, kus igal võtmel on kommentaar. Li
 - **Sessioonijärgne töötlus** (`processing`): kastidega kaadrid (overlay) ja täiskaadrite valikuline kustutamine.
 - **Aku** (`power`): Witty Pi 4 L3V7 seaded, vt allpool. Vaikimisi väljas, seega töötab kõik ka ilma Witty Pi'ta (nt võrgutoitel).
 - **Süsteemi mõõdikud** (`metrics`): üks mõõtmine iga `interval_s` sekundi järel.
+- **GPS** (`gps`): GPS HAT-i asukoht, vt allpool. Vaikimisi väljas.
 
 Kaamerat saab korraga kasutada ainult üks skript.
 
@@ -61,7 +68,7 @@ Kaamerat saab korraga kasutada ainult üks skript.
 
 ### Andmebaas
 
-`sessions`: `id`, `hostname`, `start_ts`, `end_ts`, `end_reason`, `session_dir`, `config_json`, `charge_start`, `charge_end` (akulaeng %)
+`sessions`: `id`, `hostname`, `start_ts`, `end_ts`, `end_reason`, `session_dir`, `config_json`, `charge_start`, `charge_end` (akulaeng %), `latitude`, `longitude`, `altitude_m`, `gps_hdop`, `gps_satellites`, `gps_mode`, `gps_time` (GPS-asukoht, vt allpool)
 
 `detections`: üks rida iga putuka kohta igas salvestatud kaadris. Veerud:
 - `session_id`, `timestamp` (ISO 8601), `epoch`
@@ -146,6 +153,28 @@ Sea `power.enabled: true`. Plaati loetakse I2C kaudu (I2C-siin 1, aadress 0x08):
 - **Logimine:** laeng alguses ja lõpus läheb tabelisse `sessions`, kõik näidud tabelisse `metrics`.
 
 Teenuse kasutajal peab väljalülitamise käsu jaoks olema paroolita `sudo` (Raspberry Pi OS-i vaikimisi kasutajal `pi` on see olemas) ja ta peab kuuluma gruppi `i2c`.
+
+## GPS (HAT jadapordil)
+
+Sea `gps.enabled: true`. GPS-moodul (nt NEO-6M/M8N, L76X, MTK/Adafruit) on ühendatud Pi jadaporti (UART, GPIO14/15) ja saadab standardseid NMEA-lauseid; programm loeb neid otse pordist `gps.port` (`/dev/serial0`, vaikimisi 9600 baudi). gpsd-d pole vaja. Eeldatakse, et püünis sessiooni ajal ei liigu, seega salvestatakse asukoht üks kord sessiooni kohta tabelisse `sessions`:
+
+- `latitude`, `longitude`: WGS84 kraadides
+- `altitude_m`: kõrgus merepinnast (ainult 3D fix'i korral)
+- `gps_hdop`: täpsuse tegur HDOP (mida väiksem, seda parem; alla 2 on hea)
+- `gps_satellites`: fix'is kasutatud satelliitide arv
+- `gps_mode`: 2 = 2D, 3 = 3D fix
+- `gps_time`: fix'i UTC aeg moodulist
+
+GPS ei takista kunagi tuvastust: kui jadaport puudub või fix'i pole, jääb asukoht tühjaks ja tuvastus käib edasi. Külmkäivitusel võib fix'i saamine võtta mitu minutit, seega supervisor käivitab GPS-lugemise kohe alguses ja asukoht kirjutatakse sessioonile niipea, kui fix olemas on. Seda uuendatakse ainult siis, kui asukoht nihkub rohkem kui `move_threshold_m` (50 m), HDOP väheneb vähemalt kaks korda või 2D fix muutub 3D-ks.
+
+Kontroll Pi peal (Ctrl+C lõpetab): `cat /dev/serial0` peaks näitama `$GPGGA`/`$GNGGA` ridu.
+
+**Viikude konfliktid.** HAT kasutab GPIO14/15. Paljudel GPS HAT-idel on ka PPS-väljund (täpse aja impulss), sageli GPIO4, mõnel GPIO18. GPIO4 võib minna konflikti Witty Pi'ga ja GPIO18 on `camera_led`. Programm PPS-i ei vaja, nii et jäta see ühendamata või vali LED-idele teised viigud (`gpio` seaded). Kontrolli oma HAT-i viikude skeemi.
+
+```bash
+sqlite3 /media/ssd/insect-data/detections.db \
+  "SELECT id, start_ts, latitude, longitude, gps_hdop, gps_satellites FROM sessions ORDER BY id DESC LIMIT 5"
+```
 
 ## GPIO
 

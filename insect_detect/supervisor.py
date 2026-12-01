@@ -40,12 +40,14 @@ from insect_detect import power as pw
 from insect_detect.capture import RunResult, setup_logging
 from insect_detect.config import Config, load_config
 from insect_detect.gpio import Board
+from insect_detect.gps import GpsReader, make_gps
 from insect_detect.signals import StopFlag
 from insect_detect.storage import storage_ready
 
 log = logging.getLogger("insect_detect.supervisor")
 
-CaptureFn = Callable[[Config, StopFlag, Board, "pw.PowerSource | None"], RunResult]
+CaptureFn = Callable[[Config, StopFlag, Board, "pw.PowerSource | None", "GpsReader | None"],
+                     RunResult]
 
 
 def _oak_connected() -> bool:
@@ -62,12 +64,14 @@ class Supervisor:
 
     def __init__(self, cfg: Config, board: Board, stop: StopFlag,
                  power: pw.PowerSource | None = None,
+                 gps: GpsReader | None = None,
                  storage_check: Callable[[], bool] | None = None,
                  camera_check: Callable[[], bool] | None = None,
                  capture_fn: CaptureFn = capture.run,
                  shutdown_fn: Callable[[], None] | None = None,
                  clock: Callable[[], float] = time.monotonic) -> None:
         self.cfg, self.board, self.stop, self.power = cfg, board, stop, power
+        self.gps = gps
         self.storage_check = storage_check or self._storage_ready
         self.camera_check = camera_check or _oak_connected
         self.capture_fn = capture_fn
@@ -172,7 +176,7 @@ class Supervisor:
 
         def target() -> None:
             try:
-                self.last_result = self.capture_fn(self.cfg, stop, self.board, self.power)
+                self.last_result = self.capture_fn(self.cfg, stop, self.board, self.power, self.gps)
             except Exception:
                 log.exception("Detection crashed")
                 self.last_result = RunResult(1, "crashed")
@@ -244,14 +248,17 @@ def main(argv: list[str] | None = None) -> int:
     except (RuntimeError, ValueError) as e:
         log.error("Power management: %s", e)
         return capture.EXIT_POWER
+    gps = make_gps(cfg.gps)  # started now so the receiver gets a fix while waiting
     try:
         with Board(cfg.gpio) as board:
-            sup = Supervisor(cfg, board, stop, power)
+            sup = Supervisor(cfg, board, stop, power, gps)
             stop.status = sup.status
             return sup.run()
     finally:
         if power:
             power.close()
+        if gps:
+            gps.close()
 
 
 if __name__ == "__main__":

@@ -31,6 +31,7 @@ from insect_detect.config import Config, load_config
 from insect_detect.db import DetectionDB
 from insect_detect.detections import StaleFilter, square_box
 from insect_detect.gpio import Board
+from insect_detect.gps import GpsReader, LocationTracker, make_gps
 from insect_detect.metrics import collect as collect_metrics
 from insect_detect.postprocess import process_pending
 from insect_detect.signals import StopFlag
@@ -136,8 +137,8 @@ def _charge(status: pw.PowerStatus | None) -> int | None:
 
 
 def run(cfg: Config, stop: StopFlag, board: Board,
-        power: pw.PowerSource | None = None) -> RunResult:
-    """One detection session. ``power`` is the (already opened) power board, if any."""
+        power: pw.PowerSource | None = None, gps: GpsReader | None = None) -> RunResult:
+    """One detection session. ``power``/``gps`` are the (already opened) devices, if any."""
     from insect_detect.oak import OakPipeline, oak_connected  # needs depthai
 
     root = cfg.storage_path
@@ -177,11 +178,24 @@ def run(cfg: Config, stop: StopFlag, board: Board,
         log.info("Session %d -> %s", session_id, dirs.session)
 
         low_battery = pw.LowBatteryMonitor(cfg.power)
+        location = LocationTracker(cfg.gps)
+
+        def store_location() -> None:
+            fix = location.update(gps.fix) if gps else None
+            if fix is not None:
+                db.set_session_location(session_id, fix)
+                log.info("Session location: %.6f, %.6f (HDOP %s, %s satellites)",
+                         fix.latitude, fix.longitude, fix.hdop, fix.satellites)
+
+        store_location()
+        if gps and location.stored is None:
+            log.info("No GPS fix yet; the location is stored as soon as there is one")
         t0 = time.monotonic()
         next_disk = t0 + cfg.storage.disk_check_s
         next_temp = t0 + cfg.oak.temp_check_s
         next_power = t0 + cfg.power.charge_check_s
         next_metrics = t0 + min(4.0, cfg.metrics.interval_s)  # first sample shortly after start
+        next_gps = t0 + cfg.gps.check_s
         duration_s = duration_min * 60
         try:
             with OakPipeline(cfg, mode="capture") as oak:
@@ -219,6 +233,9 @@ def run(cfg: Config, stop: StopFlag, board: Board,
                             log.warning("Battery low (%s), stopping", pw.describe(power_status))
                             end_reason, exit_code = "low_battery", EXIT_POWER
                             break
+                    if gps and now >= next_gps:
+                        next_gps = now + cfg.gps.check_s
+                        store_location()
                     if cfg.metrics.enabled and now >= next_metrics:
                         next_metrics = now + cfg.metrics.interval_s
                         db.add_metrics(session_id, datetime.now().astimezone(),
@@ -280,12 +297,15 @@ def main(argv: list[str] | None = None) -> int:
     except (RuntimeError, ValueError) as e:
         log.error("Power management: %s", e)
         return EXIT_POWER
+    gps = make_gps(cfg.gps)
     try:
         with Board(cfg.gpio) as board:
-            result = run(cfg, stop, board, power)
+            result = run(cfg, stop, board, power, gps)
     finally:
         if power:
             power.close()
+        if gps:
+            gps.close()
     if pw.wants_shutdown(result.end_reason, cfg.power):
         pw.shutdown(cfg.power)
     return result.exit_code

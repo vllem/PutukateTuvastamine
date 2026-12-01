@@ -116,6 +116,18 @@ class PowerConfig:
 
 
 @dataclass
+class GpsConfig:
+    """GPS HAT/module on the serial header (NMEA); location stored per session."""
+
+    enabled: bool = False
+    port: str = "/dev/serial0"  # Pi UART on GPIO14/15
+    baudrate: int = field(default=9600, metadata=_rng(1200, 921600))
+    check_s: float = field(default=30, metadata=_rng(1, 3600))          # how often to look at the fix
+    max_age_s: float = field(default=60, metadata=_rng(1, 3600))        # older fixes are ignored
+    move_threshold_m: float = field(default=50, metadata=_rng(1, 100000))  # update if moved more
+
+
+@dataclass
 class MetricsConfig:
     enabled: bool = False
     interval_s: float = field(default=30, metadata=_rng(1, 3600))
@@ -174,6 +186,7 @@ class Config:
     processing: ProcessingConfig = field(default_factory=ProcessingConfig)
     power: PowerConfig = field(default_factory=PowerConfig)
     metrics: MetricsConfig = field(default_factory=MetricsConfig)
+    gps: GpsConfig = field(default_factory=GpsConfig)
     oak: OakConfig = field(default_factory=OakConfig)
 
     def to_dict(self) -> dict[str, Any]:

@@ -84,6 +84,14 @@ power:                     # Witty Pi 4 L3V7 battery management (needs I2C enabl
   duration_medium_min: 20        #   50-69 %
   duration_low_min: 10           #   30-49 % (below: recording.duration_min)
 
+gps:                       # GPS HAT/module on the serial header (GPIO14/15), NMEA
+  enabled: false
+  port: /dev/serial0       # enable the serial port with raspi-config first
+  baudrate: 9600           # most modules (NEO-6M/M8N, L76X, MTK) default to 9600
+  check_s: 30              # how often to check the current fix
+  max_age_s: 60            # ignore fixes older than this
+  move_threshold_m: 50     # update the session location if it moved more than this
+
 metrics:                   # system metrics (Pi, OAK, battery) saved to the metrics table
   enabled: false
   interval_s: 30

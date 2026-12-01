@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from insect_detect.detections import Detection
+from insect_detect.gps import GpsFix
 from insect_detect.metrics import METRIC_COLUMNS
 
 SCHEMA = """
@@ -31,7 +32,14 @@ CREATE TABLE IF NOT EXISTS sessions (
     session_dir  TEXT NOT NULL,
     config_json  TEXT,
     charge_start INTEGER,           -- battery % (NULL: no power board or on USB)
-    charge_end   INTEGER
+    charge_end   INTEGER,
+    latitude       REAL,            -- GPS location (WGS84), NULL until a fix
+    longitude      REAL,
+    altitude_m     REAL,            -- above mean sea level, 3D fix only
+    gps_hdop       REAL,            -- horizontal dilution of precision (lower = better)
+    gps_satellites INTEGER,         -- satellites used in the fix
+    gps_mode       INTEGER,         -- 2 = 2D, 3 = 3D fix
+    gps_time       TEXT             -- UTC time of the stored fix
 );
 
 CREATE TABLE IF NOT EXISTS detections (
@@ -89,6 +97,13 @@ CREATE INDEX IF NOT EXISTS idx_detections_processed ON detections(processed);
 MIGRATIONS: tuple[tuple[str, str, str], ...] = (
     ("sessions", "charge_start", "INTEGER"),
     ("sessions", "charge_end", "INTEGER"),
+    ("sessions", "latitude", "REAL"),
+    ("sessions", "longitude", "REAL"),
+    ("sessions", "altitude_m", "REAL"),
+    ("sessions", "gps_hdop", "REAL"),
+    ("sessions", "gps_satellites", "INTEGER"),
+    ("sessions", "gps_mode", "INTEGER"),
+    ("sessions", "gps_time", "TEXT"),
     ("detections", "lens_position", "INTEGER"),
     ("detections", "iso", "INTEGER"),
     ("detections", "exposure_ms", "REAL"),
@@ -147,6 +162,14 @@ class DetectionDB:
         self.conn.execute(
             "UPDATE sessions SET end_ts = ?, end_reason = ?, charge_end = ? WHERE id = ?",
             (end.isoformat(), reason, charge, session_id))
+        self.conn.commit()
+
+    def set_session_location(self, session_id: int, fix: GpsFix) -> None:
+        self.conn.execute(
+            "UPDATE sessions SET latitude = ?, longitude = ?, altitude_m = ?, gps_hdop = ?, "
+            "gps_satellites = ?, gps_mode = ?, gps_time = ? WHERE id = ?",
+            (round(fix.latitude, 7), round(fix.longitude, 7), fix.altitude_m, fix.hdop,
+             fix.satellites, fix.mode, fix.time, session_id))
         self.conn.commit()
 
     # -- detections -----------------------------------------------------------------
