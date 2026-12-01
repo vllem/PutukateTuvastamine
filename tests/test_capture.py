@@ -95,3 +95,19 @@ def test_square_crops(tmp_path):
             "SELECT crop_path, px_x_max - px_x_min FROM detections").fetchone()
     crop = cv2.imread(str(tmp_path / crop_path))
     assert crop.shape[0] == crop.shape[1] == px == 128  # box stays as detected in the DB
+
+
+def test_stats_show_where_frames_go(tmp_path):
+    cfg = Config()
+    cfg.recording.timelapse_interval_s = 0
+    jpeg = _jpeg()
+    still = [Detection("insect", 0.9, 1, 0.1, 0.1, 0.2, 0.2)]
+    with DetectionDB(tmp_path / "detections.db") as db:
+        rec, _ = _recorder(tmp_path, db, cfg)
+        rec.handle(FakeFrame(T0, [], jpeg))                                # no insect
+        rec.handle(FakeFrame(T0 + timedelta(seconds=1), still, jpeg))      # saved
+        rec.handle(FakeFrame(T0 + timedelta(seconds=1.5), still, jpeg))    # interval
+        rec.handle(FakeFrame(T0 + timedelta(seconds=3), still, jpeg))      # unchanged box: stale
+    st = rec.stats
+    assert (st.frames, st.with_insects, st.saved, st.skipped_interval, st.skipped_stale) == (4, 3, 1, 1, 1)
+    assert "4 synced frames" in st.summary(30)

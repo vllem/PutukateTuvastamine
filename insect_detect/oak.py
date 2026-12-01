@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -43,6 +43,7 @@ class SyncedFrame:
     timestamp: datetime          # wall-clock time the frame was captured
     detections: list[Detection]  # active tracklets, boxes normalized to the full frame
     meta: FrameMeta              # lens position, ISO, exposure of this frame
+    track_states: dict[str, int] = field(default_factory=dict)  # all tracklets by status
 
 
 class OakPipeline:
@@ -215,7 +216,9 @@ class OakPipeline:
         timestamp = datetime.now().astimezone() - age
 
         detections = []
+        states: dict[str, int] = {}
         for t in tracks.tracklets:
+            states[t.status.name] = states.get(t.status.name, 0) + 1
             if t.status not in ACTIVE_STATUSES:
                 continue
             roi = t.roi
@@ -230,7 +233,7 @@ class OakPipeline:
                          iso=int(frame.getSensitivity()),
                          exposure_ms=round(frame.getExposureTime().total_seconds() * 1000, 3))
         return SyncedFrame(jpeg=bytes(frame.getData()), timestamp=timestamp,
-                           detections=detections, meta=meta)
+                           detections=detections, meta=meta, track_states=states)
 
     def _update_ae_region(self, detections: list[Detection]) -> None:
         """Expose for the newest tracked insect; back to the whole frame when none (max 1 Hz)."""

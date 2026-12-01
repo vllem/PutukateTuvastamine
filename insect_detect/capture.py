@@ -19,7 +19,7 @@ import logging
 import socket
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
@@ -40,6 +40,8 @@ from insect_detect.storage import SessionDirs, create_session_dirs, free_mb, sto
 log = logging.getLogger("insect_detect.capture")
 
 EXIT_OK, EXIT_STORAGE, EXIT_OAK, EXIT_TEMP, EXIT_POWER = 0, 2, 3, 4, 5
+STATS_INTERVAL_S = 30   # status line with frame counters
+NO_FRAMES_WARN_S = 10   # warn when the camera delivers no synced frames this long
 HOSTNAME = socket.gethostname()
 
 
@@ -47,6 +49,25 @@ HOSTNAME = socket.gethostname()
 class RunResult:
     exit_code: int
     end_reason: str  # stopped | duration | latch_off | SIGTERM | low_battery | disk_full | ...
+
+
+@dataclass
+class RecorderStats:
+    """Counters since the last status log: where synced frames go."""
+
+    frames: int = 0            # synced frames received from the camera
+    with_insects: int = 0      # ... that had at least one NEW/TRACKED tracklet
+    skipped_interval: int = 0  # ... dropped: within detection_interval of the last save
+    skipped_stale: int = 0     # ... dropped: all boxes unchanged (filter_stale_tracklets)
+    saved: int = 0
+    track_states: dict[str, int] = field(default_factory=dict)
+
+    def summary(self, seconds: float) -> str:
+        states = ", ".join(f"{k} {v}" for k, v in sorted(self.track_states.items())) or "none"
+        return (f"last {seconds:.0f} s: {self.frames} synced frames "
+                f"({self.frames / seconds:.1f}/s), {self.with_insects} with insects, "
+                f"{self.saved} saved, skipped {self.skipped_interval} by interval and "
+                f"{self.skipped_stale} as stale; tracklet states seen: {states}")
 
 
 class Recorder:
@@ -60,6 +81,7 @@ class Recorder:
         self.events = 0
         self.rows = 0
         self.timelapse_frames = 0
+        self.stats = RecorderStats()
 
     @staticmethod
     def _stem(frame) -> str:
@@ -85,14 +107,22 @@ class Recorder:
         log.info("Saved timelapse frame %s", path.name)
 
     def _detection(self, frame) -> bool:
+        st = self.stats
+        st.frames += 1
+        for state, n in getattr(frame, "track_states", {}).items():
+            st.track_states[state] = st.track_states.get(state, 0) + n
         if not frame.detections:
             return False
+        st.with_insects += 1
         epoch = frame.timestamp.timestamp()
         if self.last_save is not None and epoch - self.last_save < self.cfg.recording.detection_interval:
+            st.skipped_interval += 1
             return False
         detections = self.stale.filter(frame.detections) if self.stale else frame.detections
         if not detections:
+            st.skipped_stale += 1
             return False
+        st.saved += 1
 
         rec = self.cfg.recording
         stem = self._stem(frame)
@@ -196,17 +226,28 @@ def run(cfg: Config, stop: StopFlag, board: Board,
         next_power = t0 + cfg.power.charge_check_s
         next_metrics = t0 + min(4.0, cfg.metrics.interval_s)  # first sample shortly after start
         next_gps = t0 + cfg.gps.check_s
+        next_stats = t0 + STATS_INTERVAL_S
+        last_frame = t0
+        warned_no_frames = False
         duration_s = duration_min * 60
         try:
             with OakPipeline(cfg, mode="capture") as oak:
                 oak.start()
                 board.camera_led.on()
+                last_frame = time.monotonic()  # model loading does not count as "no frames"
                 while not stop.is_set():
                     if not oak.is_running():
                         raise RuntimeError("pipeline stopped")
                     frame = oak.get(timeout=1.0)
                     if frame is not None:
                         recorder.handle(frame)
+                        last_frame = time.monotonic()
+                        warned_no_frames = False
+                    elif not warned_no_frames and time.monotonic() - last_frame > NO_FRAMES_WARN_S:
+                        log.warning("No synced frames from the camera for %d s: the HQ frames "
+                                    "(%d fps) are not being paired with tracker output",
+                                    NO_FRAMES_WARN_S, oak.hq_fps)
+                        warned_no_frames = True
 
                     now = time.monotonic()
                     if duration_s and now - t0 >= duration_s:
@@ -233,6 +274,10 @@ def run(cfg: Config, stop: StopFlag, board: Board,
                             log.warning("Battery low (%s), stopping", pw.describe(power_status))
                             end_reason, exit_code = "low_battery", EXIT_POWER
                             break
+                    if now >= next_stats:
+                        log.info("Capture %s", recorder.stats.summary(now - next_stats + STATS_INTERVAL_S))
+                        recorder.stats = RecorderStats()
+                        next_stats = now + STATS_INTERVAL_S
                     if gps and now >= next_gps:
                         next_gps = now + cfg.gps.check_s
                         store_location()
