@@ -77,8 +77,10 @@ class OakPipeline:
             self._quality = cfg.stream.jpeg_quality
         else:
             self.base_size = RESOLUTION_PRESETS[cfg.camera.resolution]
-            # Two HQ frames per detection interval are enough for Sync to pair one.
-            self.hq_fps = min(cfg.camera.fps, max(1, round(2 / cfg.recording.detection_interval)))
+            # Two HQ frames per detection interval are enough (fewer frames over USB),
+            # unless camera.hq_fps sets the rate explicitly.
+            auto = max(1, round(2 / cfg.recording.detection_interval))
+            self.hq_fps = min(cfg.camera.fps, cfg.camera.hq_fps or auto)
             self._quality = cfg.camera.jpeg_quality
         # Saved frame size after the digital zoom (== base_size without zoom).
         self.frame_size = zoom_size(self.base_size, cfg.camera.zoom)
@@ -106,6 +108,9 @@ class OakPipeline:
 
         cam = p.create(dai.node.Camera).build(
             dai.CameraBoardSocket.CAM_A, sensorResolution=SENSOR_RES, sensorFps=cfg.camera.fps)
+        # Same pool sizes as insect-detect; with the defaults the low-rate HQ output
+        # stalled after its first frame.
+        cam.setNumFramesPools(4, 4, 4)
         ctrl = cam.initialControl
         if focus.mode == "manual":
             ctrl.setAutoFocusMode(dai.CameraControl.AutoFocusMode.OFF)
@@ -129,6 +134,9 @@ class OakPipeline:
         encoder = p.create(dai.node.VideoEncoder).build(
             hq, frameRate=self.hq_fps,
             profile=dai.VideoEncoderProperties.Profile.MJPEG, quality=self._quality)
+        # Never let a busy encoder hold back the camera (and with it the NN branch).
+        encoder.input.setBlocking(False)
+        encoder.input.setMaxSize(2)
 
         # NN branch: same field of view, scaled to fit the model input, then letterboxed.
         nn_w, nn_h = self.nn_size
@@ -177,6 +185,7 @@ class OakPipeline:
         self.q_frames = encoder.bitstream.createOutputQueue(maxSize=4, blocking=False)
         self.q_tracks = tracker.out.createOutputQueue(maxSize=64, blocking=False)
         self.matcher: TrackMatcher[Any] = TrackMatcher(SYNC_TOLERANCE_S)
+        self._reset_diag()
         self.q_syslog = syslog.out.createOutputQueue(maxSize=2, blocking=False)
         self.q_ctrl = cam.inputControl.createInputQueue(maxSize=1, blocking=False)
 
@@ -215,6 +224,7 @@ class OakPipeline:
         while not self.matcher.settled(frame_ts) and time.monotonic() < deadline:
             time.sleep(0.005)
             self._drain_tracks()
+        self._diag_offsets.append(self.matcher.nearest_dt(frame_ts))
         frame = self._parse(msg, self.matcher.match(frame_ts))
         if self.cfg.camera.ae_region:
             self._update_ae_region(frame.detections)
@@ -223,6 +233,27 @@ class OakPipeline:
     def _drain_tracks(self) -> None:
         while (tracks := self.q_tracks.tryGet()) is not None:
             self.matcher.add(tracks.getTimestamp().total_seconds(), tracks)
+            self._diag_results += 1
+            for t in tracks.tracklets:
+                self._diag_states[t.status.name] = self._diag_states.get(t.status.name, 0) + 1
+
+    def _reset_diag(self) -> None:
+        self._diag_results = 0
+        self._diag_states: dict[str, int] = {}
+        self._diag_offsets: list[float | None] = []
+
+    def diagnostics(self, seconds: float) -> str:
+        """Tracker side since the last call: result rate, tracklets, frame<->result timing."""
+        offs = sorted(o for o in self._diag_offsets if o is not None)
+        none = sum(o is None for o in self._diag_offsets)
+        timing = (f"median {offs[len(offs) // 2] * 1000:.0f} ms, max {offs[-1] * 1000:.0f} ms"
+                  if offs else "n/a")
+        states = ", ".join(f"{k} {v}" for k, v in sorted(self._diag_states.items())) or "none"
+        text = (f"tracker: {self._diag_results} results ({self._diag_results / seconds:.1f}/s), "
+                f"tracklets {states}; frame to nearest tracker result: {timing} "
+                f"(tolerance {SYNC_TOLERANCE_S * 1000:.0f} ms, {none} frames with no result at all)")
+        self._reset_diag()
+        return text
 
     def _parse(self, frame: Any, tracks: Any) -> SyncedFrame:
         # Device timestamps are on the host's monotonic clock (dai.Clock); convert to wall time.

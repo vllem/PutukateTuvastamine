@@ -6,6 +6,8 @@ camera:
   resolution: 4k          # saved frames: 4k | 4k-square | 1080p | 1080p-square | 720p
   jpeg_quality: 80        # 1-100, for saved frames and crops
   usb2_mode: true         # limit to USB2 (more stable on the Pi)
+  hq_fps: 0               # capture: saved-quality frame rate, 0 = auto (2 per detection_interval),
+                          # set equal to fps to send every frame like the stream
   zoom: 1.0               # digital centre zoom 1.0-3.0 (saved frames get smaller), 1.0 = off
   ae_region: false        # auto exposure on the tracked insect instead of the whole frame
   focus:

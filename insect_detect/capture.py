@@ -278,7 +278,9 @@ def run(cfg: Config, stop: StopFlag, board: Board,
                             end_reason, exit_code = "low_battery", EXIT_POWER
                             break
                     if now >= next_stats:
-                        log.info("Capture %s", recorder.stats.summary(now - next_stats + STATS_INTERVAL_S))
+                        period = now - next_stats + STATS_INTERVAL_S
+                        log.info("Capture %s", recorder.stats.summary(period))
+                        log.info("Camera %s", oak.diagnostics(period))
                         recorder.stats = RecorderStats()
                         next_stats = now + STATS_INTERVAL_S
                     if gps and now >= next_gps:

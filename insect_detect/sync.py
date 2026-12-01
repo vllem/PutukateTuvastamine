@@ -44,6 +44,10 @@ class TrackMatcher(Generic[T]):
         newest = self.newest
         return newest is not None and newest >= frame_ts
 
+    def nearest_dt(self, frame_ts: float) -> float | None:
+        """Time to the closest result, ignoring the tolerance (diagnostics)."""
+        return min((abs(ts - frame_ts) for ts, _ in self._items), default=None)
+
     def match(self, frame_ts: float) -> T | None:
         """Closest tracker result within the tolerance, or None."""
         best: tuple[float, T] | None = None

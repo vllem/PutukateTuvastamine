@@ -57,6 +57,9 @@ class CameraConfig:
     resolution: str = "4k"  # key of RESOLUTION_PRESETS, used for saved frames
     jpeg_quality: int = field(default=80, metadata=_rng(1, 100))
     usb2_mode: bool = True  # force USB2 (more stable on the Pi with long cables)
+    # Rate of the saved-quality (HQ) frames in capture mode. 0 = auto: two per
+    # detection interval. Set to ``fps`` to send every frame like the stream does.
+    hq_fps: int = field(default=0, metadata=_rng(0, 30))
     zoom: float = field(default=1.0, metadata=_rng(1.0, 3.0))  # digital centre zoom, 1 = off
     ae_region: bool = False  # auto exposure on the tracked insect instead of the whole frame
     focus: FocusConfig = field(default_factory=FocusConfig)

@@ -79,6 +79,7 @@ def _oak():
     o.frame_size, o.nn_size, o.labels = (1280, 720), (800, 448), ["insect"]
     o.q_frames, o.q_tracks = FakeQueue(), FakeQueue()
     o.matcher = TrackMatcher(0.15)
+    o._reset_diag()
     return o
 
 
@@ -117,3 +118,16 @@ def test_get_many_frames_at_low_rate():
     frames = [o.get(timeout=1) for _ in range(6)]
     assert all(f.paired for f in frames)
     assert o.get(timeout=0.05) is None
+
+
+def test_diagnostics_report_tracker_side():
+    o = _oak()
+    o._reset_diag()
+    o.q_frames.put(_frame(300.0))
+    o.q_tracks.put(_tracks(299.6))            # 400 ms off: outside the tolerance
+    o.q_tracks.put(_tracks(300.4))
+    frame = o.get(timeout=1)
+    assert not frame.paired
+    text = o.diagnostics(1.0)
+    assert "2 results" in text and "TRACKED 2" in text and "median 400 ms" in text
+    assert "2 results" not in o.diagnostics(1.0)  # counters reset
