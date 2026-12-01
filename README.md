@@ -8,6 +8,8 @@ Luxonis OAK-1 kaamerale, koos Witty Pi 4 L3V7 akuhaldusega. Käsud:
 - **`insect-supervisor`**: välitöö seadme põhitsükkel. Ootab, kuni SSD, lukustuv lüliti (latch), kaamera ja piisav akulaeng on olemas, juhib LED-e ja käitab tuvastust seni, kuni lüliti on sees.
 - **`insect-postprocess`**: joonistab salvestatud kaadritele tuvastuskastid (overlay) ja võib pärast täiskaadrid kustutada. Käivitub iga sessiooni lõpus automaatselt, kui `processing.enabled` on `true`.
 
+Riistvara (komponendid, viikude jaotus, toide, korpus, kontrollnimekiri): [HARDWARE.md](HARDWARE.md).
+
 ## Paigaldus (Raspberry Pi OS, töötab ka Linuxiga arvutis)
 
 ```bash
