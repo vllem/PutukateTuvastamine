@@ -126,7 +126,7 @@ tsükkel:
     käivita tuvastus       # sama mis insect-capture, eraldi lõimes (thread)
 ```
 
-- **Lüliti välja:** tuvastus peatub korrektselt, sessioon suletakse põhjusega `end_reason = latch_off`. Lüliti uuesti sisse lülitamine alustab uue sessiooni.
+- **Lüliti OFF:** tuvastus peatub korrektselt, sessioon suletakse põhjusega `end_reason = latch_off`. Lüliti ON alustab uue sessiooni.
 - **Tuvastus katkeb** (kaamera lahti ühendatud, SSD täis või eemaldatud, ülekuumenemine): supervisor läheb tagasi ootama ja käivitab tuvastuse uuesti, kui kõik on jälle valmis, pärast `supervisor.retry_s` sekundit.
 - **Sessiooni kestus täis** (`recording.duration_min` või akulaengu põhine kestus): Pi lülitub välja, kui `power.shutdown_after_session` on `true`. Muidu tuleb enne järgmist sessiooni lüliti välja ja uuesti sisse lülitada.
 - **Aku tühjeneb:** alla `power.charge_min` tuvastus ei käivitu. Järjestikused madalad näidud (nii ootamise kui salvestamise ajal) peatavad tuvastuse ja lülitavad Pi välja, kui `power.shutdown_on_low` on `true`.
