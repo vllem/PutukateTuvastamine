@@ -1,0 +1,31 @@
+# Main service for the field device: waits for SSD + latch button + OAK-1, then records.
+# Set gpio.enabled: true, storage.require_mount: true (and power.enabled: true with a
+# Witty Pi) in the config first.
+# Install: edit User/WorkingDirectory/paths, then
+#   sudo cp systemd/insect-detect-supervisor.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now insect-detect-supervisor
+# Logs:   journalctl -u insect-detect-supervisor -f
+# Status: sudo systemctl kill -s USR1 insect-detect-supervisor
+[Unit]
+Description=Insect detection supervisor (SSD + latch + OAK-1)
+After=local-fs.target
+# No RequiresMountsFor: the supervisor itself waits for (and reports) the SSD.
+Conflicts=insect-detect-capture.service insect-detect-stream.service
+
+[Service]
+Type=simple
+User=pi
+Group=pi
+SupplementaryGroups=gpio plugdev i2c
+WorkingDirectory=/home/pi/PutukateTuvastamine
+ExecStart=/home/pi/PutukateTuvastamine/.venv/bin/insect-supervisor -c configs/config.yaml -s /media/ssd/insect-data
+KillSignal=SIGTERM
+TimeoutStopSec=30
+Restart=on-failure
+RestartSec=5
+# 5 = power board unreachable (I2C off / no permission): fix the setup, do not loop
+RestartPreventExitStatus=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

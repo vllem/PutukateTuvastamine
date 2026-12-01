@@ -1,0 +1,24 @@
+# Install: edit User/WorkingDirectory/paths, then
+#   sudo cp systemd/insect-detect-stream.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl start insect-detect-stream
+# Only one of the stream/capture services can use the camera at a time.
+[Unit]
+Description=Insect detection live stream (OAK-1)
+After=network-online.target
+Wants=network-online.target
+Conflicts=insect-detect-capture.service
+
+[Service]
+Type=simple
+User=pi
+Group=pi
+WorkingDirectory=/home/pi/PutukateTuvastamine
+ExecStart=/home/pi/PutukateTuvastamine/.venv/bin/insect-stream -c configs/config.yaml
+KillSignal=SIGTERM
+TimeoutStopSec=10
+Restart=on-failure
+RestartSec=10
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,93 @@
+# Insect detection config. Missing keys use defaults (insect_detect/config.py),
+# out-of-range numbers are clamped. Relative paths are relative to the project root.
+
+camera:
+  fps: 15                 # sensor/NN frame rate (1-30)
+  resolution: 4k          # saved frames: 4k | 4k-square | 1080p | 1080p-square | 720p
+  jpeg_quality: 80        # 1-100, for saved frames and crops
+  usb2_mode: true         # limit to USB2 (more stable on the Pi)
+  zoom: 1.0               # digital centre zoom 1.0-3.0 (saved frames get smaller), 1.0 = off
+  ae_region: false        # auto exposure on the tracked insect instead of the whole frame
+  focus:
+    mode: continuous      # continuous | range (autofocus limited to range_min..range_max) | manual
+    lens_position: 156    # 0-255, manual mode
+    range_min: 154        # 0-255, range mode (infinity side)
+    range_max: 165        # 0-255, range mode (macro side)
+    compensation: false   # manual mode: correct lens position for OAK chip temperature drift
+    coeff: 0.373          # lens position steps per °C
+    reference_temp: 0.0   # °C at which lens_position is sharp, 0 = chip temp at session start
+
+detection:
+  model: models/platform_insect-detect-tiled_v2-0-0.tar.xz
+  conf_threshold: 0.5
+  num_shaves: 4
+
+tracking:
+  type: SHORT_TERM_IMAGELESS
+  occlusion_ratio_threshold: 0.5
+  tracklet_birth_threshold: 15
+  tracklet_max_lifespan: 60
+  filter_stale_tracklets: true
+
+recording:
+  detection_interval: 1.0  # seconds; at most one saved frame per interval
+  duration_min: 0          # stop after N minutes, 0 = run until stopped
+  timelapse_interval_s: 600  # save one full frame every N seconds, even without insects, 0 = off
+  save_crops: true
+  crop_method: original    # original (box as detected) | square (expanded to a square)
+  crop_padding: 0.0        # enlarge crops by this fraction of the box size
+
+processing:                # after-session processing of saved detection frames
+  enabled: false
+  overlay: true            # write frames with boxes + labels to overlays/
+  delete_frames: false     # delete the full frames afterwards (crops/overlays are kept)
+
+storage:
+  path: data               # e.g. /media/ssd/insect-data on the Pi
+  db_name: detections.db
+  disk_min_mb: 1000        # stop recording below this much free space
+  disk_check_s: 60
+  require_mount: false     # true: refuse to save unless the path is on a mounted drive (SSD)
+
+stream:
+  host: 0.0.0.0
+  port: 5000
+  resolution: 720p
+  jpeg_quality: 70
+
+gpio:                      # BCM pin numbers
+  enabled: false
+  ssd_led_pin: 16
+  button_led_pin: 17
+  camera_led_pin: 18
+  latch_button_pin: 19
+  latch_pull_up: false
+
+supervisor:               # insect-supervisor: start when SSD + latch + camera are all ready
+  poll_s: 1.0              # how often to check SSD, latch button and camera
+  retry_s: 10.0            # pause before restarting after a failed run (e.g. camera unplugged)
+  stop_timeout_s: 20.0     # how long to wait for capture to finish after the latch is turned off
+
+power:                     # Witty Pi 4 L3V7 battery management (needs I2C enabled)
+  enabled: false
+  model: wittypi
+  i2c_bus: 1
+  i2c_address: 0x08
+  charge_min: 30           # % battery; below this: do not start / stop detection
+  charge_check_s: 30
+  low_readings: 3          # consecutive low readings before stopping
+  shutdown_on_low: true    # power the Pi off when the battery is low
+  shutdown_after_session: false  # power off when the session duration ends
+  shutdown_cmd: sudo shutdown -h now
+  duration_by_charge: false      # session length from charge at start:
+  duration_high_min: 40          #   USB-C or >= 70 %
+  duration_medium_min: 20        #   50-69 %
+  duration_low_min: 10           #   30-49 % (below: recording.duration_min)
+
+metrics:                   # system metrics (Pi, OAK, battery) saved to the metrics table
+  enabled: false
+  interval_s: 30
+
+oak:
+  temp_max: 100            # °C, stop recording at or above
+  temp_check_s: 30

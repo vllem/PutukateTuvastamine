@@ -1,0 +1,39 @@
+[project]
+name = "insect-detect-oak1"
+version = "0.1.0"
+description = "Minimal insect detection and logging for the Luxonis OAK-1 on a Raspberry Pi"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "depthai>=3.10,<4",
+    "numpy>=1.26",
+    "opencv-python-headless>=4.9",
+    "pyyaml>=6",
+    "gpiozero>=2.0",
+    "smbus2>=0.5",
+    "psutil>=5.9",
+]
+
+[project.optional-dependencies]
+# GPIO pin backend for the Raspberry Pi (gpiozero picks it up automatically).
+pi = ["lgpio>=0.2; platform_machine == 'aarch64'"]
+
+[project.scripts]
+insect-stream = "insect_detect.stream:main"
+insect-capture = "insect_detect.capture:main"
+insect-supervisor = "insect_detect.supervisor:main"
+insect-postprocess = "insect_detect.postprocess:main"
+insect-download-models = "insect_detect.models:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["insect_detect"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

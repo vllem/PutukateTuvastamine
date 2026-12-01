@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+data/
+models/*.tar.xz
+models/*.part
+*.db
+*.db-wal
+*.db-shm
+
+# Local instructions for Claude Code (kept out of the repo)
+CLAUDE.md
