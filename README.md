@@ -14,6 +14,7 @@ Riistvara (komponendid, viikude jaotus, toide, andmemaht, kontrollnimekiri): [HA
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
+sudo apt update && sudo apt install -y swig liblgpio-dev # see on vajalik kuna need teegid puuduvad Raspberry Pi'l
 uv sync --extra pi                 # arvutis: uv sync
 uv run insect-download-models      # vaikimisi putukamudel (800x448 NN-arhiiv, klass "insect")
 
