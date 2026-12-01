@@ -1,6 +1,6 @@
 # Putukate tuvastamine (OAK-1 + Raspberry Pi)
 
-Minimaalne [insect-detect](https://github.com/maxsitt/insect-detect)'i (v2.0.0, DepthAI v3) ümberkirjutus
+Minimaalne [insect-detect](https://github.com/maxsitt/insect-detect) (v2.0.0, DepthAI v3)
 Luxonis OAK-1 kaamerale, koos Witty Pi 4 L3V7 akuhaldusega. Käsud:
 
 - **`insect-stream`**: otsepilt (MJPEG stream) koos tuvastuskastidega aadressil `http://<pi>:5000/`.
